@@ -1,75 +1,64 @@
-import sqlite3
-import random
-from faker import Faker
-from datetime import datetime, timedelta
+import argparse
+from database import SessionLocal
+from models import Teacher, Group, Student, Subject
 
-fake = Faker('uk_UA') 
-conn = sqlite3.connect('university.db')
-cursor = conn.cursor()
-cursor.executescript('''
-DROP TABLE IF EXISTS grades;
-DROP TABLE IF EXISTS subjects;
-DROP TABLE IF EXISTS students;
-DROP TABLE IF EXISTS teachers;
-DROP TABLE IF EXISTS groups;
+MODELS = {
+    'Teacher': Teacher,
+    'Group': Group,
+    'Student': Student,
+    'Subject': Subject
+}
 
-CREATE TABLE groups (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL
-);
+def main():
+    parser = argparse.ArgumentParser(description='CRUD CLI for University DB')
+    parser.add_argument('-a', '--action', choices=['create', 'list', 'update', 'remove'], required=True, help='CRUD action')
+    parser.add_argument('-m', '--model', choices=MODELS.keys(), required=True, help='Model name')
+    parser.add_argument('-n', '--name', type=str, help='Name of the record')
+    parser.add_argument('--id', type=int, help='ID of the record')
+    args = parser.parse_args()
+    session = SessionLocal()
+    Model = MODELS[args.model]
 
-CREATE TABLE teachers (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL
-);
+    try:
+        if args.action == 'create':
+            if not args.name:
+                print("Error: -name is required for create action.")
+                return
+            new_record = Model(name=args.name)
+            session.add(new_record)
+            session.commit()
+            print(f"Created {args.model} with name: {args.name}")
+        elif args.action == 'list':
+            records = session.query(Model).all()
+            for r in records:
+                print(f"ID: {r.id}, Name: {r.name}")
+        elif args.action == 'update':
+            if not args.id or not args.name:
+                print("Error: -id and -name are required for update action.")
+                return
+            record = session.query(Model).filter(Model.id == args.id).first()
+            if record:
+                record.name = args.name
+                session.commit()
+                print(f"Updated {args.model} ID {args.id} to new name: {args.name}")
+            else:
+                print("Record not found.")
+        elif args.action == 'remove':
+            if not args.id:
+                print("Error: -id is required for remove action.")
+                return
+            record = session.query(Model).filter(Model.id == args.id).first()
+            if record:
+                session.delete(record)
+                session.commit()
+                print(f"Removed {args.model} ID {args.id}")
+            else:
+                print("Record not found.")
+                
+    except Exception as e:
+        print(f"An error occurred: {e}")
+    finally:
+        session.close()
 
-CREATE TABLE subjects (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL,
-    teacher_id INTEGER,
-    FOREIGN KEY (teacher_id) REFERENCES teachers (id)
-);
-
-CREATE TABLE students (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL,
-    group_id INTEGER,
-    FOREIGN KEY (group_id) REFERENCES groups (id)
-);
-
-CREATE TABLE grades (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    student_id INTEGER,
-    subject_id INTEGER,
-    grade INTEGER,
-    date_received DATE,
-    FOREIGN KEY (student_id) REFERENCES students (id),
-    FOREIGN KEY (subject_id) REFERENCES subjects (id)
-);
-''')
-groups = ['Група А', 'Група Б', 'Група В']
-for group in groups:
-    cursor.execute('INSERT INTO groups (name) VALUES (?)', (group,))
-
-for _ in range(5):
-    cursor.execute('INSERT INTO teachers (name) VALUES (?)', (fake.name(),))
-
-subjects = ['Математика', 'Фізика', 'Історія', 'Мережі', 'Бази даних', 'Англійська', 'Філософія', 'Економіка']
-for subject in subjects:
-    teacher_id = random.randint(1, 5) 
-    cursor.execute('INSERT INTO subjects (name, teacher_id) VALUES (?, ?)', (subject, teacher_id))
-
-for _ in range(40):
-    group_id = random.randint(1, 3) 
-    cursor.execute('INSERT INTO students (name, group_id) VALUES (?, ?)', (fake.name(), group_id))
-
-for student_id in range(1, 41):
-    for _ in range(random.randint(15, 20)): 
-        subject_id = random.randint(1, 8)
-        grade = random.randint(60, 100)
-        date_received = (datetime.now() - timedelta(days=random.randint(1, 365))).strftime('%Y-%m-%d')
-        cursor.execute('INSERT INTO grades (student_id, subject_id, grade, date_received) VALUES (?, ?, ?, ?)',
-                       (student_id, subject_id, grade, date_received))
-conn.commit()
-conn.close()
-print("База даних 'university.db' успішно створена та наповнена!")
+if __name__ == '__main__':
+    main()
